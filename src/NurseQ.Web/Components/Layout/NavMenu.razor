@@ -1,0 +1,80 @@
+@using NurseQ.Web.Services
+@inject AuthStateService AuthState
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">
+            <span class="brand-icon">Q</span><span class="brand-text">NurseQ</span>
+        </a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="nav-icon">&#127968;</span> Accueil
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="prendre-ticket">
+                <span class="nav-icon">&#127915;</span> Prendre un ticket
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="salle-attente">
+                <span class="nav-icon">&#128100;</span> Salle d'attente
+            </NavLink>
+        </div>
+
+        <div class="nav-item px-3 nav-separator">
+            <hr />
+        </div>
+
+        @if (AuthState.IsAuthenticated)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="espace-prive">
+                    <span class="nav-icon">&#9879;</span> Espace personnel
+                </NavLink>
+            </div>
+            <div class="nav-item px-3">
+                <button class="nav-link btn btn-link w-100 text-start" @onclick="Logout">
+                    <span class="nav-icon">&#10140;</span> Deconnexion
+                </button>
+            </div>
+            <div class="nav-item px-3 nurse-info">
+                <small>@AuthState.CurrentNurse?.FullName</small>
+            </div>
+        }
+        else
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="login">
+                    <span class="nav-icon">&#128274;</span> Personnel infirmier
+                </NavLink>
+            </div>
+        }
+    </nav>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        AuthState.OnAuthStateChanged += StateHasChanged;
+    }
+
+    private void Logout()
+    {
+        AuthState.Logout();
+    }
+
+    public void Dispose()
+    {
+        AuthState.OnAuthStateChanged -= StateHasChanged;
+    }
+}

@@ -1,0 +1,148 @@
+@page "/salle-attente"
+@rendermode InteractiveServer
+@inject QueueApiService Api
+@implements IAsyncDisposable
+
+<PageTitle>NurseQ - Salle d'attente</PageTitle>
+
+<div class="waiting-room">
+    <h2 class="page-title">Salle d'attente</h2>
+
+    <div class="stats-bar">
+        <div class="stats-item">
+            <span class="stats-value">@(stats?.WaitingCount ?? 0)</span>
+            <span class="stats-label">En attente</span>
+        </div>
+        <div class="stats-item highlight">
+            <span class="stats-value">@(stats?.CurrentTicket ?? "--")</span>
+            <span class="stats-label">Ticket actuel</span>
+        </div>
+        <div class="stats-item">
+            <span class="stats-value">@(stats?.AverageWaitTime ?? "--")</span>
+            <span class="stats-label">Attente moy.</span>
+        </div>
+    </div>
+
+    @if (calledTicket != null)
+    {
+        <div class="called-ticket-alert">
+            <div class="called-ticket-number">@calledTicket</div>
+            <div class="called-ticket-message">Veuillez vous presenter au bureau de l'infirmerie</div>
+        </div>
+    }
+
+    <div class="queue-list">
+        <h4>File d'attente</h4>
+        @if (tickets.Count == 0)
+        {
+            <div class="empty-queue">
+                <p>Aucun patient en attente pour le moment.</p>
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table queue-table">
+                    <thead>
+                        <tr>
+                            <th>Position</th>
+                            <th>Ticket</th>
+                            <th>Nom</th>
+                            <th>Statut</th>
+                            <th>Heure</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ticket in tickets)
+                        {
+                            <tr class="@GetRowClass(ticket)">
+                                <td>
+                                    @if (ticket.Status == "InProgress")
+                                    {
+                                        <span class="badge bg-success">En cours</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="position-badge">@ticket.PositionInQueue</span>
+                                    }
+                                </td>
+                                <td class="fw-bold">@ticket.TicketNumber</td>
+                                <td>@MaskName(ticket.PatientName)</td>
+                                <td>
+                                    <span class="badge @GetStatusBadge(ticket.Status)">
+                                        @GetStatusLabel(ticket.Status)
+                                    </span>
+                                </td>
+                                <td>@ticket.CreatedAt.ToLocalTime().ToString("HH:mm")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private List<TicketDto> tickets = [];
+    private QueueStatsDto? stats;
+    private string? calledTicket;
+    private System.Threading.Timer? refreshTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+        // Auto-refresh every 5 seconds
+        refreshTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                await LoadData();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            tickets = await Api.GetWaitingTicketsAsync();
+            stats = await Api.GetStatsAsync();
+        }
+        catch { }
+    }
+
+    private static string MaskName(string name)
+    {
+        if (name.Length <= 3) return name;
+        return name[..2] + new string('*', name.Length - 3) + name[^1];
+    }
+
+    private static string GetRowClass(TicketDto ticket) =>
+        ticket.Status == "InProgress" ? "table-success" :
+        ticket.Priority == "Urgent" ? "table-warning" : "";
+
+    private static string GetStatusBadge(string status) => status switch
+    {
+        "Waiting" => "bg-secondary",
+        "InProgress" => "bg-success",
+        _ => "bg-info"
+    };
+
+    private static string GetStatusLabel(string status) => status switch
+    {
+        "Waiting" => "En attente",
+        "InProgress" => "En cours",
+        "Completed" => "Termine",
+        "Cancelled" => "Annule",
+        "NoShow" => "Absent",
+        _ => status
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (refreshTimer != null)
+            await refreshTimer.DisposeAsync();
+    }
+}

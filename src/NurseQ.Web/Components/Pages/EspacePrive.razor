@@ -1,0 +1,255 @@
+@page "/espace-prive"
+@rendermode InteractiveServer
+@inject QueueApiService Api
+@inject AuthStateService AuthState
+@inject NavigationManager Nav
+@implements IAsyncDisposable
+
+<PageTitle>NurseQ - Espace Personnel</PageTitle>
+
+@if (!AuthState.IsAuthenticated)
+{
+    <div class="alert alert-warning">
+        <p>Vous devez etre connecte pour acceder a cet espace.</p>
+        <a href="login" class="btn btn-primary">Se connecter</a>
+    </div>
+}
+else
+{
+    <div class="nurse-dashboard">
+        <div class="dashboard-header">
+            <h2>Tableau de bord</h2>
+            <p class="text-muted">Bonjour, @AuthState.CurrentNurse?.FullName</p>
+        </div>
+
+        <!-- Stats -->
+        <div class="stats-grid compact">
+            <div class="stat-card waiting">
+                <div class="stat-number">@(stats?.WaitingCount ?? 0)</div>
+                <div class="stat-label">En attente</div>
+            </div>
+            <div class="stat-card in-progress">
+                <div class="stat-number">@(stats?.InProgressCount ?? 0)</div>
+                <div class="stat-label">En cours</div>
+            </div>
+            <div class="stat-card completed">
+                <div class="stat-number">@(stats?.CompletedCount ?? 0)</div>
+                <div class="stat-label">Termines</div>
+            </div>
+        </div>
+
+        <!-- Waiting tickets -->
+        <div class="panel">
+            <h4>Patients en attente</h4>
+            @if (waitingTickets.Count == 0)
+            {
+                <p class="text-muted">Aucun patient en attente.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Ticket</th>
+                                <th>Patient</th>
+                                <th>Motif</th>
+                                <th>Priorite</th>
+                                <th>Heure</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ticket in waitingTickets)
+                            {
+                                <tr class="@(ticket.Priority == "Urgent" ? "table-warning" : "")">
+                                    <td class="fw-bold">@ticket.TicketNumber</td>
+                                    <td>@ticket.PatientName</td>
+                                    <td>@(ticket.Reason ?? "-")</td>
+                                    <td>
+                                        <span class="badge @(ticket.Priority == "Urgent" ? "bg-danger" : "bg-secondary")">
+                                            @(ticket.Priority == "Urgent" ? "Urgent" : "Normal")
+                                        </span>
+                                    </td>
+                                    <td>@ticket.CreatedAt.ToLocalTime().ToString("HH:mm")</td>
+                                    <td>
+                                        @if (ticket.Status == "Waiting")
+                                        {
+                                            <button class="btn btn-sm btn-success me-1"
+                                                    @onclick="() => CallTicket(ticket.Id)"
+                                                    disabled="@isProcessing">
+                                                Appeler
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-danger"
+                                                    @onclick="() => CancelTicket(ticket.Id)"
+                                                    disabled="@isProcessing">
+                                                Annuler
+                                            </button>
+                                        }
+                                        else if (ticket.Status == "InProgress")
+                                        {
+                                            <button class="btn btn-sm btn-primary me-1"
+                                                    @onclick="() => CompleteTicket(ticket.Id)"
+                                                    disabled="@isProcessing">
+                                                Terminer
+                                            </button>
+                                            <button class="btn btn-sm btn-outline-warning"
+                                                    @onclick="() => NoShowTicket(ticket.Id)"
+                                                    disabled="@isProcessing">
+                                                Absent
+                                            </button>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+
+        <!-- Today's history -->
+        <div class="panel mt-4">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="mb-0">Historique du jour</h4>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="LoadData">Actualiser</button>
+            </div>
+            @if (todayTickets.Count == 0)
+            {
+                <p class="text-muted">Aucun ticket pour aujourd'hui.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Ticket</th>
+                                <th>Patient</th>
+                                <th>Statut</th>
+                                <th>Cree</th>
+                                <th>Appele</th>
+                                <th>Termine</th>
+                                <th>Infirmier</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ticket in todayTickets)
+                            {
+                                <tr>
+                                    <td class="fw-bold">@ticket.TicketNumber</td>
+                                    <td>@ticket.PatientName</td>
+                                    <td>
+                                        <span class="badge @GetStatusBadge(ticket.Status)">
+                                            @GetStatusLabel(ticket.Status)
+                                        </span>
+                                    </td>
+                                    <td>@ticket.CreatedAt.ToLocalTime().ToString("HH:mm")</td>
+                                    <td>@(ticket.CalledAt?.ToLocalTime().ToString("HH:mm") ?? "-")</td>
+                                    <td>@(ticket.CompletedAt?.ToLocalTime().ToString("HH:mm") ?? "-")</td>
+                                    <td>@(ticket.AssignedNurseName ?? "-")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private List<TicketDto> waitingTickets = [];
+    private List<TicketDto> todayTickets = [];
+    private QueueStatsDto? stats;
+    private bool isProcessing;
+    private System.Threading.Timer? refreshTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthState.IsAuthenticated) return;
+        await LoadData();
+        refreshTimer = new System.Threading.Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                await LoadData();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            waitingTickets = await Api.GetWaitingTicketsAsync();
+            todayTickets = await Api.GetTodayTicketsAsync();
+            stats = await Api.GetStatsAsync();
+        }
+        catch { }
+    }
+
+    private async Task CallTicket(Guid ticketId)
+    {
+        if (!AuthState.IsAuthenticated) return;
+        isProcessing = true;
+        try
+        {
+            await Api.CallTicketAsync(ticketId, AuthState.CurrentNurse!.Id);
+            await LoadData();
+        }
+        catch { }
+        finally { isProcessing = false; }
+    }
+
+    private async Task CompleteTicket(Guid ticketId)
+    {
+        isProcessing = true;
+        try { await Api.CompleteTicketAsync(ticketId); await LoadData(); }
+        catch { }
+        finally { isProcessing = false; }
+    }
+
+    private async Task CancelTicket(Guid ticketId)
+    {
+        isProcessing = true;
+        try { await Api.CancelTicketAsync(ticketId); await LoadData(); }
+        catch { }
+        finally { isProcessing = false; }
+    }
+
+    private async Task NoShowTicket(Guid ticketId)
+    {
+        isProcessing = true;
+        try { await Api.NoShowTicketAsync(ticketId); await LoadData(); }
+        catch { }
+        finally { isProcessing = false; }
+    }
+
+    private static string GetStatusBadge(string status) => status switch
+    {
+        "Waiting" => "bg-secondary",
+        "InProgress" => "bg-success",
+        "Completed" => "bg-primary",
+        "Cancelled" => "bg-danger",
+        "NoShow" => "bg-warning text-dark",
+        _ => "bg-info"
+    };
+
+    private static string GetStatusLabel(string status) => status switch
+    {
+        "Waiting" => "En attente",
+        "InProgress" => "En cours",
+        "Completed" => "Termine",
+        "Cancelled" => "Annule",
+        "NoShow" => "Absent",
+        _ => status
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        if (refreshTimer != null)
+            await refreshTimer.DisposeAsync();
+    }
+}

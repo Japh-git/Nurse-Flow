@@ -1,0 +1,68 @@
+@page "/"
+@rendermode InteractiveServer
+@inject QueueApiService Api
+
+<PageTitle>NurseQ - Accueil</PageTitle>
+
+<div class="home-container">
+    <div class="hero-section">
+        <h1 class="hero-title"><span class="brand-highlight">Q</span>NurseQ</h1>
+        <p class="hero-subtitle">Gestion intelligente de la file d'attente - Service d'infirmerie</p>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card waiting">
+            <div class="stat-number">@(stats?.WaitingCount ?? 0)</div>
+            <div class="stat-label">En attente</div>
+        </div>
+        <div class="stat-card in-progress">
+            <div class="stat-number">@(stats?.InProgressCount ?? 0)</div>
+            <div class="stat-label">En cours</div>
+        </div>
+        <div class="stat-card completed">
+            <div class="stat-number">@(stats?.CompletedCount ?? 0)</div>
+            <div class="stat-label">Termine(s)</div>
+        </div>
+        <div class="stat-card total">
+            <div class="stat-number">@(stats?.TotalToday ?? 0)</div>
+            <div class="stat-label">Total du jour</div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(stats?.CurrentTicket))
+    {
+        <div class="current-ticket-banner">
+            <span class="current-label">Ticket en cours :</span>
+            <span class="current-number">@stats.CurrentTicket</span>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(stats?.AverageWaitTime))
+    {
+        <div class="avg-wait">
+            Temps d'attente moyen : <strong>@stats.AverageWaitTime</strong>
+        </div>
+    }
+
+    <div class="action-cards">
+        <a href="prendre-ticket" class="action-card primary">
+            <div class="action-icon">&#127915;</div>
+            <h3>Prendre un ticket</h3>
+            <p>Prenez votre place dans la file d'attente</p>
+        </a>
+        <a href="salle-attente" class="action-card secondary">
+            <div class="action-icon">&#128100;</div>
+            <h3>Salle d'attente</h3>
+            <p>Suivez l'avancement en temps reel</p>
+        </a>
+    </div>
+</div>
+
+@code {
+    private QueueStatsDto? stats;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { stats = await Api.GetStatsAsync(); } catch { }
+    }
+}

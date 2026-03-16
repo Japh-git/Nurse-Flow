@@ -1,0 +1,122 @@
+@page "/prendre-ticket"
+@rendermode InteractiveServer
+@inject QueueApiService Api
+
+<PageTitle>NurseQ - Prendre un ticket</PageTitle>
+
+<div class="ticket-page">
+    <h2 class="page-title">Prendre un ticket</h2>
+
+    @if (createdTicket != null)
+    {
+        <div class="ticket-success">
+            <div class="ticket-card-display">
+                <div class="ticket-header-display">VOTRE TICKET</div>
+                <div class="ticket-number-display">@createdTicket.TicketNumber</div>
+                <div class="ticket-info-display">
+                    <p><strong>Nom :</strong> @createdTicket.PatientName</p>
+                    @if (!string.IsNullOrEmpty(createdTicket.Reason))
+                    {
+                        <p><strong>Motif :</strong> @createdTicket.Reason</p>
+                    }
+                    <p><strong>Position :</strong> @createdTicket.PositionInQueue</p>
+                    <p><strong>Heure :</strong> @createdTicket.CreatedAt.ToLocalTime().ToString("HH:mm")</p>
+                </div>
+            </div>
+            <p class="ticket-instructions">Veuillez patienter en salle d'attente. Votre numero sera appele.</p>
+            <div class="ticket-actions">
+                <a href="salle-attente" class="btn btn-primary btn-lg">Voir la salle d'attente</a>
+                <button class="btn btn-outline-secondary btn-lg" @onclick="Reset">Nouveau ticket</button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="ticket-form-container">
+            <EditForm Model="model" OnValidSubmit="HandleSubmit" FormName="ticketForm">
+                <div class="mb-4">
+                    <label class="form-label fw-bold">Nom et prenom *</label>
+                    <InputText @bind-Value="model.PatientName" class="form-control form-control-lg" placeholder="Votre nom complet" />
+                    @if (showValidation && string.IsNullOrWhiteSpace(model.PatientName))
+                    {
+                        <div class="text-danger mt-1">Le nom est requis.</div>
+                    }
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label fw-bold">Motif de consultation</label>
+                    <InputTextArea @bind-Value="model.Reason" class="form-control" rows="3" placeholder="Decrivez brievement le motif (optionnel)" />
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label fw-bold">Priorite</label>
+                    <InputSelect @bind-Value="model.Priority" class="form-select">
+                        <option value="@TicketPriority.Normal">Normal</option>
+                        <option value="@TicketPriority.Urgent">Urgent</option>
+                    </InputSelect>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg w-100" disabled="@isSubmitting">
+                    @if (isSubmitting)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2"></span>
+                    }
+                    Prendre mon ticket
+                </button>
+            </EditForm>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger mt-3">@errorMessage</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private TicketFormModel model = new();
+    private TicketDto? createdTicket;
+    private bool isSubmitting;
+    private bool showValidation;
+    private string? errorMessage;
+
+    private async Task HandleSubmit()
+    {
+        showValidation = true;
+        if (string.IsNullOrWhiteSpace(model.PatientName)) return;
+
+        isSubmitting = true;
+        errorMessage = null;
+
+        try
+        {
+            var request = new CreateTicketDto(model.PatientName.Trim(), model.Reason?.Trim(), model.Priority);
+            createdTicket = await Api.CreateTicketAsync(request);
+            if (createdTicket == null)
+                errorMessage = "Erreur lors de la creation du ticket. Veuillez reessayer.";
+        }
+        catch
+        {
+            errorMessage = "Impossible de contacter le serveur. Veuillez reessayer.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private void Reset()
+    {
+        model = new();
+        createdTicket = null;
+        showValidation = false;
+        errorMessage = null;
+    }
+
+    private class TicketFormModel
+    {
+        public string PatientName { get; set; } = string.Empty;
+        public string? Reason { get; set; }
+        public TicketPriority Priority { get; set; } = TicketPriority.Normal;
+    }
+}

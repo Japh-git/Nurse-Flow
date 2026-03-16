@@ -1,0 +1,97 @@
+@page "/login"
+@rendermode InteractiveServer
+@inject QueueApiService Api
+@inject AuthStateService AuthState
+@inject NavigationManager Nav
+
+<PageTitle>NurseQ - Connexion</PageTitle>
+
+<div class="login-page">
+    <div class="login-card">
+        <div class="login-header">
+            <h2><span class="brand-highlight">Q</span>NurseQ</h2>
+            <p>Espace Personnel Infirmier</p>
+        </div>
+
+        <EditForm Model="model" OnValidSubmit="HandleLogin" FormName="loginForm">
+            <div class="mb-3">
+                <label class="form-label">Nom d'utilisateur</label>
+                <InputText @bind-Value="model.Username" class="form-control form-control-lg" placeholder="Identifiant" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Mot de passe</label>
+                <InputText @bind-Value="model.Password" type="password" class="form-control form-control-lg" placeholder="Mot de passe" />
+            </div>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger">@errorMessage</div>
+            }
+
+            <button type="submit" class="btn btn-primary btn-lg w-100" disabled="@isLoading">
+                @if (isLoading)
+                {
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                }
+                Se connecter
+            </button>
+        </EditForm>
+
+        <div class="login-footer">
+            <small class="text-muted">Acces reserve au personnel infirmier</small>
+        </div>
+    </div>
+</div>
+
+@code {
+    private LoginModel model = new();
+    private bool isLoading;
+    private string? errorMessage;
+
+    protected override void OnInitialized()
+    {
+        if (AuthState.IsAuthenticated)
+            Nav.NavigateTo("/espace-prive");
+    }
+
+    private async Task HandleLogin()
+    {
+        if (string.IsNullOrWhiteSpace(model.Username) || string.IsNullOrWhiteSpace(model.Password))
+        {
+            errorMessage = "Veuillez remplir tous les champs.";
+            return;
+        }
+
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            var result = await Api.LoginAsync(model.Username, model.Password);
+            if (result != null)
+            {
+                AuthState.Login(result);
+                Nav.NavigateTo("/espace-prive");
+            }
+            else
+            {
+                errorMessage = "Identifiants invalides.";
+            }
+        }
+        catch
+        {
+            errorMessage = "Erreur de connexion au serveur.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private class LoginModel
+    {
+        public string Username { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+}
